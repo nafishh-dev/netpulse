@@ -1,0 +1,21 @@
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+
+# Go Binaries & Coverage
+backend/bin/
+*.exe
+*.test
+*.out
+coverage.txt
+
+# Node & Frontend Build
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# OS & Editor Artifacts
+.DS_Store
+Thumbs.db
