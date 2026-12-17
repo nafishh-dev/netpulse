@@ -68,3 +68,27 @@ func (r *UserRepo) GetByEmail(ctx context.Context, email string) (domain.User, e
 	}
 	return user, nil
 }
+
+func (r *UserRepo) ListIDsAfter(ctx context.Context, afterID int64, limit int) ([]int64, error) {
+	rows, err := r.db.QueryContext(ctx,
+		`SELECT id FROM users WHERE id > ? ORDER BY id ASC LIMIT ?`,
+		afterID, limit,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list user IDs: %w", err)
+	}
+	defer rows.Close()
+
+	ids := make([]int64, 0)
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("scan user ID: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate user IDs: %w", err)
+	}
+	return ids, nil
+}

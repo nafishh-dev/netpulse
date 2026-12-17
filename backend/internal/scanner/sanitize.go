@@ -11,6 +11,10 @@ func sanitizeHeaderValue(value string) string {
 	return sanitizeHeaderValues([]string{value})
 }
 
+func SanitizeHeaderValue(value string) string {
+	return sanitizeHeaderValue(value)
+}
+
 func sanitizeHeaderValues(values []string) string {
 	var sanitized strings.Builder
 	capacity := 0

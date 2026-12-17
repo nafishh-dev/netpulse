@@ -52,6 +52,12 @@ func writeError(w http.ResponseWriter, err error) {
 		status, code, message = http.StatusNotFound, "not_found", "Data tidak ditemukan."
 	case errors.Is(err, domain.ErrConflict):
 		status, code, message = http.StatusConflict, "conflict", "Data sudah digunakan."
+	case errors.Is(err, domain.ErrScanInProgress):
+		status, code, message = http.StatusConflict, "scan_in_progress", "Pemindaian monitor sedang berlangsung."
+	case errors.Is(err, domain.ErrUnavailable):
+		status, code, message = http.StatusServiceUnavailable, "service_unavailable", "Layanan sedang sibuk. Coba lagi nanti."
+	case errors.Is(err, domain.ErrTimeout):
+		status, code, message = http.StatusGatewayTimeout, "request_timeout", "Pemindaian belum selesai sebelum batas waktu."
 	default:
 		slog.Error("request failed", "error", err)
 	}

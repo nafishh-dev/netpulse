@@ -19,3 +19,7 @@ type UserRepository interface {
 	GetByID(ctx context.Context, id int64) (User, error)
 	GetByEmail(ctx context.Context, email string) (User, error)
 }
+
+type UserIDRepository interface {
+	ListIDsAfter(ctx context.Context, afterID int64, limit int) ([]int64, error)
+}

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/nafishh-dev/netpulse/backend/internal/domain"
 )
@@ -60,6 +61,37 @@ func (r *MonitorRepo) ListByUser(ctx context.Context, userID int64) ([]domain.Mo
 	return monitors, nil
 }
 
+func (r *MonitorRepo) ListDueActive(ctx context.Context, userID, afterID int64, limit int) ([]domain.Monitor, error) {
+	rows, err := r.db.QueryContext(ctx,
+		`SELECT id, user_id, name, url, interval_seconds, is_active, last_status,
+		        last_status_code, last_latency_ms, last_security_score, last_checked_at,
+		        created_at, updated_at
+		 FROM monitors
+		 WHERE user_id = ? AND is_active = TRUE AND id > ?
+		   AND (last_checked_at IS NULL OR
+		        last_checked_at <= DATE_SUB(UTC_TIMESTAMP(), INTERVAL interval_seconds SECOND))
+		 ORDER BY id ASC LIMIT ?`,
+		userID, afterID, limit,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list due monitors: %w", err)
+	}
+	defer rows.Close()
+
+	monitors := make([]domain.Monitor, 0)
+	for rows.Next() {
+		monitor, err := scanMonitor(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scan due monitor: %w", err)
+		}
+		monitors = append(monitors, monitor)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate due monitors: %w", err)
+	}
+	return monitors, nil
+}
+
 func (r *MonitorRepo) GetByID(ctx context.Context, id, userID int64) (domain.Monitor, error) {
 	monitor, err := scanMonitor(r.db.QueryRowContext(ctx,
 		`SELECT id, user_id, name, url, interval_seconds, is_active, last_status,
@@ -108,6 +140,28 @@ func (r *MonitorRepo) Update(ctx context.Context, monitor *domain.Monitor) error
 		return fmt.Errorf("check monitor ownership after update: %w", err)
 	}
 	return nil
+}
+
+func (r *MonitorRepo) UpdateLastScan(ctx context.Context, id, userID int64, result domain.ScanResult, checkedAt time.Time) (bool, error) {
+	var statusCode any
+	if result.StatusCode > 0 {
+		statusCode = result.StatusCode
+	}
+	update, err := r.db.ExecContext(ctx,
+		`UPDATE monitors
+		 SET last_status = ?, last_status_code = ?, last_latency_ms = ?,
+		     last_security_score = ?, last_checked_at = ?
+		 WHERE id = ? AND user_id = ?`,
+		result.Status, statusCode, result.LatencyMS, result.SecurityScore, checkedAt, id, userID,
+	)
+	if err != nil {
+		return false, fmt.Errorf("update last monitor scan: %w", err)
+	}
+	affected, err := update.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("read updated monitor scan row count: %w", err)
+	}
+	return affected > 0, nil
 }
 
 func (r *MonitorRepo) Delete(ctx context.Context, id, userID int64) error {
