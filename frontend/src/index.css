@@ -1,0 +1,68 @@
+@import "tailwindcss";
+
+@theme {
+  --color-canvas: #f4f4f0;
+  --color-surface: #ffffff;
+  --color-surface-muted: #eaeae4;
+  --color-surface-hover: #f9f9f6;
+  --color-ink: #111111;
+  --color-ink-secondary: #4a4a45;
+  --color-ink-muted: #686862;
+  --color-border-strong: #111111;
+  --color-border-subtle: #c8c8c0;
+  --color-accent: #c2410c;
+  --color-accent-hover: #9a3412;
+  --color-btn-primary: #111111;
+  --font-sans: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+@layer base {
+  :root {
+    font-family: var(--font-sans);
+    color: var(--color-ink);
+    background: var(--color-canvas);
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+    font-variant-numeric: tabular-nums;
+    caret-color: var(--color-accent);
+  }
+
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  body {
+    min-height: 100vh;
+    margin: 0;
+    overflow-x: hidden;
+  }
+
+  button,
+  input {
+    font: inherit;
+  }
+
+  button,
+  a,
+  input {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    color: var(--color-surface);
+    background: var(--color-ink);
+  }
+}
+
+.telemetry {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
