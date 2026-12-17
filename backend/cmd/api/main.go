@@ -25,6 +25,7 @@ import (
 	"github.com/nafishh-dev/netpulse/backend/internal/middleware"
 	"github.com/nafishh-dev/netpulse/backend/internal/repository"
 	"github.com/nafishh-dev/netpulse/backend/internal/service"
+	"github.com/nafishh-dev/netpulse/backend/internal/worker"
 )
 
 func main() {
@@ -64,14 +65,24 @@ func serve(cfg config.Config) error {
 
 	users := repository.NewUserRepo(db)
 	monitors := repository.NewMonitorRepo(db)
+	checkLogs := repository.NewCheckLogRepo(db)
 	authService := service.NewAuthService(users, cfg.JWTSecret, cfg.JWTExpiry)
 	urlValidator := service.NewURLValidator()
-	monitorService := service.NewMonitorService(monitors, urlValidator)
+	monitorService := service.NewMonitorService(monitors, checkLogs, urlValidator)
 	authHandler := handler.NewAuthHandler(authService)
-	monitorHandler := handler.NewMonitorHandler(monitorService)
+	signalCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	scanPool := worker.NewPool(monitors, checkLogs, urlValidator)
+	if err := scanPool.Start(); err != nil {
+		return fmt.Errorf("start scan worker pool: %w", err)
+	}
+	scheduler := worker.NewScheduler(users, monitors, scanPool, 10*time.Second)
+	scheduler.Start()
+	monitorHandler := handler.NewMonitorHandler(monitorService, scanPool)
 	healthHandler := handler.NewHealthHandler(db)
 
 	authLimiter := middleware.NewRateLimiter(10, time.Minute)
+	scanLimiter := middleware.NewRateLimiter(10, time.Minute)
 	router := chi.NewRouter()
 	router.Use(middleware.CORS(cfg.CORSAllowedOrigins))
 	router.Get("/api/v1/health", healthHandler.Get)
@@ -85,6 +96,7 @@ func serve(cfg config.Config) error {
 		protected.Get("/api/v1/monitors/{id}", monitorHandler.Get)
 		protected.Put("/api/v1/monitors/{id}", monitorHandler.Update)
 		protected.Delete("/api/v1/monitors/{id}", monitorHandler.Delete)
+		protected.With(scanLimiter.Middleware).Post("/api/v1/monitors/{id}/scan", monitorHandler.Scan)
 	})
 
 	server := &http.Server{
@@ -102,28 +114,50 @@ func serve(cfg config.Config) error {
 		serverErrors <- server.ListenAndServe()
 	}()
 
-	signalCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	var serveErr error
+	serverExited := false
 	select {
 	case err := <-serverErrors:
-		if errors.Is(err, http.ErrServerClosed) {
-			return nil
+		serverExited = true
+		if !errors.Is(err, http.ErrServerClosed) {
+			serveErr = fmt.Errorf("HTTP server: %w", err)
 		}
-		return fmt.Errorf("HTTP server: %w", err)
 	case <-signalCtx.Done():
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := server.Shutdown(shutdownCtx); err != nil {
-			if closeErr := server.Close(); closeErr != nil {
-				return fmt.Errorf("shutdown HTTP server: %w (force close: %v)", err, closeErr)
-			}
-			return fmt.Errorf("shutdown HTTP server: %w", err)
-		}
-		if err := <-serverErrors; err != nil && !errors.Is(err, http.ErrServerClosed) {
-			return fmt.Errorf("HTTP server shutdown: %w", err)
-		}
-		return nil
 	}
+
+	var shutdownErrors []error
+	if serveErr != nil {
+		shutdownErrors = append(shutdownErrors, serveErr)
+	}
+	schedulerCtx, cancelScheduler := context.WithTimeout(context.Background(), 10*time.Second)
+	if err := scheduler.Stop(schedulerCtx); err != nil {
+		shutdownErrors = append(shutdownErrors, fmt.Errorf("stop scheduler: %w", err))
+	}
+	cancelScheduler()
+
+	serverCtx, cancelServer := context.WithTimeout(context.Background(), 10*time.Second)
+	if err := server.Shutdown(serverCtx); err != nil {
+		shutdownErrors = append(shutdownErrors, fmt.Errorf("shutdown HTTP server: %w", err))
+		if closeErr := server.Close(); closeErr != nil {
+			shutdownErrors = append(shutdownErrors, fmt.Errorf("force close HTTP server: %w", closeErr))
+		}
+	}
+	cancelServer()
+	if !serverExited {
+		if err := <-serverErrors; err != nil && !errors.Is(err, http.ErrServerClosed) {
+			shutdownErrors = append(shutdownErrors, fmt.Errorf("HTTP server shutdown: %w", err))
+		}
+	}
+
+	poolCtx, cancelPool := context.WithTimeout(context.Background(), 10*time.Second)
+	if err := scanPool.Stop(poolCtx); err != nil {
+		shutdownErrors = append(shutdownErrors, fmt.Errorf("stop scan worker pool: %w", err))
+	}
+	cancelPool()
+	if err := errors.Join(shutdownErrors...); err != nil {
+		return fmt.Errorf("graceful shutdown: %w", err)
+	}
+	return nil
 }
 
 func runMigrations(cfg config.Config) error {

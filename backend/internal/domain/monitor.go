@@ -24,7 +24,9 @@ type Monitor struct {
 type MonitorRepository interface {
 	Create(ctx context.Context, monitor *Monitor) error
 	ListByUser(ctx context.Context, userID int64) ([]Monitor, error)
+	ListDueActive(ctx context.Context, userID, afterID int64, limit int) ([]Monitor, error)
 	GetByID(ctx context.Context, id, userID int64) (Monitor, error)
 	Update(ctx context.Context, monitor *Monitor) error
+	UpdateLastScan(ctx context.Context, id, userID int64, result ScanResult, checkedAt time.Time) (bool, error)
 	Delete(ctx context.Context, id, userID int64) error
 }

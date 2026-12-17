@@ -11,10 +11,25 @@ import (
 )
 
 type MonitorService struct {
-	monitors  domain.MonitorRepository
+	monitors interface {
+		Create(context.Context, *domain.Monitor) error
+		ListByUser(context.Context, int64) ([]domain.Monitor, error)
+		GetByID(context.Context, int64, int64) (domain.Monitor, error)
+		Update(context.Context, *domain.Monitor) error
+		Delete(context.Context, int64, int64) error
+	}
+	checkLogs interface {
+		ListByMonitor(context.Context, int64, int64, int) ([]domain.CheckLog, error)
+	}
 	validator interface {
 		Validate(context.Context, string) error
 	}
+}
+
+type MonitorDetail struct {
+	Monitor         domain.Monitor          `json:"monitor"`
+	HeadersSnapshot []domain.HeaderSnapshot `json:"headers_snapshot"`
+	CheckLogs       []domain.CheckLog       `json:"check_logs"`
 }
 
 type MonitorSummary struct {
@@ -36,10 +51,18 @@ type MonitorInput struct {
 	IsActive        *bool
 }
 
-func NewMonitorService(monitors domain.MonitorRepository, validator interface {
+func NewMonitorService(monitors interface {
+	Create(context.Context, *domain.Monitor) error
+	ListByUser(context.Context, int64) ([]domain.Monitor, error)
+	GetByID(context.Context, int64, int64) (domain.Monitor, error)
+	Update(context.Context, *domain.Monitor) error
+	Delete(context.Context, int64, int64) error
+}, checkLogs interface {
+	ListByMonitor(context.Context, int64, int64, int) ([]domain.CheckLog, error)
+}, validator interface {
 	Validate(context.Context, string) error
 }) *MonitorService {
-	return &MonitorService{monitors: monitors, validator: validator}
+	return &MonitorService{monitors: monitors, checkLogs: checkLogs, validator: validator}
 }
 
 func (s *MonitorService) Create(ctx context.Context, userID int64, input MonitorInput) (domain.Monitor, error) {
@@ -89,12 +112,20 @@ func (s *MonitorService) List(ctx context.Context, userID int64) (MonitorList, e
 	return result, nil
 }
 
-func (s *MonitorService) Get(ctx context.Context, id, userID int64) (domain.Monitor, error) {
+func (s *MonitorService) Get(ctx context.Context, id, userID int64) (MonitorDetail, error) {
 	monitor, err := s.monitors.GetByID(ctx, id, userID)
 	if err != nil {
-		return domain.Monitor{}, fmt.Errorf("get monitor: %w", err)
+		return MonitorDetail{}, fmt.Errorf("get monitor: %w", err)
 	}
-	return monitor, nil
+	checkLogs, err := s.checkLogs.ListByMonitor(ctx, id, userID, 20)
+	if err != nil {
+		return MonitorDetail{}, fmt.Errorf("list monitor check logs: %w", err)
+	}
+	headersSnapshot := make([]domain.HeaderSnapshot, 0)
+	if len(checkLogs) > 0 {
+		headersSnapshot = checkLogs[0].HeadersSnapshot
+	}
+	return MonitorDetail{Monitor: monitor, HeadersSnapshot: headersSnapshot, CheckLogs: checkLogs}, nil
 }
 
 func (s *MonitorService) Update(ctx context.Context, id, userID int64, input MonitorInput) (domain.Monitor, error) {
