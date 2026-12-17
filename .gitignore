@@ -19,3 +19,4 @@ frontend/.vite/
 # OS & Editor Artifacts
 .DS_Store
 Thumbs.db
+DESIGN.md
